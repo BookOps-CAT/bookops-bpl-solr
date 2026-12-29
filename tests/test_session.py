@@ -1,6 +1,8 @@
 """
 Tests session.py module
 """
+from unittest.mock import patch
+
 import pytest
 
 from bookops_bpl_solr.session import SolrSession, BookopsSolrError
@@ -328,6 +330,45 @@ class TestSolrSession:
         assert response.status_code == 200
 
     @pytest.mark.parametrize(
+        "kwargs,rows,start",
+        [
+            ({}, 50, 0),
+            ({"rows": 5, "start": 2}, 5, 2),
+            ({"rows": 5, "result_page": 2}, 5, 2),
+        ],
+    )
+    def test_find_expired_econtent_offset(self, stub_session, kwargs, rows, start):
+        with patch.object(stub_session, "get") as get:
+            stub_session.find_expired_econtent(**kwargs)
+        params = get.call_args.kwargs["params"]
+        assert params["rows"] == rows
+        assert params["start"] == start
+        assert "result_page" not in params
+
+    def test_find_expired_econtent_positional_args(self, stub_session):
+        with patch.object(stub_session, "get") as get:
+            stub_session.find_expired_econtent(5, 2, False, ["id", "title"])
+        params = get.call_args.kwargs["params"]
+        assert params["start"] == 2
+        assert params["fl"] == "id,title"
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"start": "2"},
+            {"start": True},
+            {"start": -1},
+            {"result_page": -1},
+            {"start": 0, "result_page": 2},
+        ],
+    )
+    def test_find_expired_econtent_invalid_offset(self, stub_session, kwargs):
+        with patch.object(stub_session, "get") as get:
+            with pytest.raises(BookopsSolrError):
+                stub_session.find_expired_econtent(**kwargs)
+        get.assert_not_called()
+
+    @pytest.mark.parametrize(
         "arg1,arg2",
         [
             (None, None),
@@ -514,16 +555,16 @@ class TestSolrSessionLiveService:
             )
             assert response.json()["response"]["docs"][0]["id"] == "11499389"
 
-    @pytest.mark.parametrize("arg1,arg2", [(5, 0), (5, 1), (3, 2)])
-    def test_find_expired_econtent(self, arg1, arg2, live_key):
+    @pytest.mark.parametrize("rows,start", [(5, 0), (5, 1), (3, 2)])
+    def test_find_expired_econtent(self, rows, start, live_key):
         with SolrSession(
             authorization=live_key.client_key, endpoint=live_key.endpoint
         ) as session:
-            response = session.find_expired_econtent(rows=arg1, result_page=arg2)
+            response = session.find_expired_econtent(rows=rows, start=start)
 
             assert "Client-Key" in response.request.headers
             assert response.status_code == 200
             assert (
                 response.url
-                == f"https://discover.bklynlibrary.org/api/select/index.php?rows={arg1}&fq=ss_type%3Acatalog&q=digital_copies_owned%3A0+AND+digital_avail_type%3ANormal&start={arg2}&fl=id%2Ctitle%2Cauthor_raw%2CpublishYear%2Ccreated_date%2Cmaterial_type%2Ccall_number%2Cisbn%2Clanguage%2Ceprovider%2Cecontrolnumber%2Ceurl%2Cdigital_avail_type%2Cdigital_copies_owned"  # noqa: E501
+                == f"https://discover.bklynlibrary.org/api/select/index.php?rows={rows}&fq=ss_type%3Acatalog&q=digital_copies_owned%3A0+AND+digital_avail_type%3ANormal&start={start}&fl=id%2Ctitle%2Cauthor_raw%2CpublishYear%2Ccreated_date%2Cmaterial_type%2Ccall_number%2Cisbn%2Clanguage%2Ceprovider%2Cecontrolnumber%2Ceurl%2Cdigital_avail_type%2Cdigital_copies_owned"  # noqa: E501
             )
