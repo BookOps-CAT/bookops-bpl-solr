@@ -71,8 +71,13 @@ with SolrSession(authorization="your_client_key", endpoint="solr_endpoint") as s
 Retrieve expired e-content (Overdrive):
 ```python
 with SolrSession(authorization="your_client_key", endpoint="solr_endpoint") as session:
-    response = session.find_expired_content()
+    first = session.find_expired_econtent(rows=50, start=0)
+    second = session.find_expired_econtent(rows=50, start=50)
 ```
+
+`start` is the number of matching documents to skip (default `0`).
+For example, `start=50` begins at the 51st document. The old `result_page`
+keyword still accepts the same offset. Use only one of the two keywords.
 
 Custom query:
 ```python

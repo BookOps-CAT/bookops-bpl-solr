@@ -423,19 +423,22 @@ class SolrSession(requests.Session):
     def find_expired_econtent(
         self,
         rows: int = 50,
-        result_page: int = 0,
+        start: Optional[int] = None,
         default_response_fields: bool = True,
         response_fields: Union[str, List[str], None] = None,
         hooks: Optional[Dict] = None,
+        *,
+        result_page: Optional[int] = None,
     ) -> requests.Response:
         """
         Retrieves Overdrive e-content documents that expired and library has no longer
         access to.
-        By default returns 50 documents per page
+        By default returns the first 50 documents.
 
         Args:
-            rows:                       number of retrieved documents per response page
-            result_page:                page of retrieved results
+            rows:                       maximum number of documents to return (1-100)
+            start:                      zero-based offset of the first document to
+                                        return (default 0)
             default_response_fields:    when True returns only predetermined fields,
                                         when False returns all fields unless specified
                                         in `response_fields` argument
@@ -444,13 +447,23 @@ class SolrSession(requests.Session):
             hooks:                      Requests library hook system that can be
                                         used for signal event handling, see more at:
                                         https://requests.readthedocs.io/en/master/user/advanced/#event-hooks
+            result_page:                legacy keyword for the same offset. Use
+                                        either start or result_page.
 
         Returns:
             `requests.Response` object
         """
 
-        if not isinstance(rows, int) or not isinstance(result_page, int):
+        if start is None:
+            start = 0 if result_page is None else result_page
+        elif result_page is not None:
+            raise BookopsSolrError("Pass either start or result_page, not both.")
+
+        if not isinstance(rows, int) or not isinstance(start, int):
             raise BookopsSolrError("Invalid type of arguments passed.")
+
+        if isinstance(start, bool) or start < 0:
+            raise BookopsSolrError("Start must be a non-negative integer.")
 
         if rows < 1 or rows > 100:
             raise BookopsSolrError(
@@ -465,7 +478,7 @@ class SolrSession(requests.Session):
         payload = {
             "q": "digital_copies_owned:0 AND digital_avail_type:Normal",
             "rows": rows,
-            "start": result_page,
+            "start": start,
             "fl": response_fields,
         }
 
